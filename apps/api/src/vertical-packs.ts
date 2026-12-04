@@ -1,4 +1,6 @@
-export type VerticalPackId='general'|'legal'|'health'|'condo'|'commerce'|'creator';
+import type {NichePackId} from './niche-kits.js';
+
+export type VerticalPackId=NichePackId;
 
 const CORE_MODULES=['crm','agenda','tasks','erp','collections','documents','service','command-center','agents','growth','usage','flexible-modules'];
 
@@ -41,6 +43,30 @@ export const VERTICAL_PACKS:Record<VerticalPackId,any>={
     terminology:{contact:'Marca / parceiro',deal:'Campanha / oportunidade',appointment:'Gravação / entrega',receivable:'Cachê a receber'},
     recommendedIntegrations:['modo','smartbots','docwallet','staff','taxagent','nextgen'],
     domainOwner:null,excludedObjects:[],privacy:{sensitiveDomainData:false},plannedCapabilities:['brand-deals','editorial-calendar','deliverables','media-kit','campaign-performance','google-ads-via-modo','contact-360']
+  },
+  agency:{
+    id:'agency',label:'NexOffice Agência',description:'Back-office para agências pequenas, social medias e publicitários autônomos que atendem várias marcas pelo MODO: contratos, aprovações, relatórios e cobrança mensal.',modules:[...CORE_MODULES,'agency-pack'],
+    terminology:{contact:'Cliente / marca',deal:'Proposta / contrato',appointment:'Reunião / entrega',receivable:'Fee a receber'},
+    recommendedIntegrations:['modo','docwallet','nextgen','smartbots','staff','taxagent'],
+    domainOwner:'modo',excludedObjects:['conteúdo e criativos canônicos do MODO','credenciais de redes sociais do cliente'],privacy:{sensitiveDomainData:false},plannedCapabilities:['modo-brand-link','approval-links','monthly-report-from-modo','recurring-pix','contact-360']
+  },
+  education:{
+    id:'education',label:'NexOffice Educação',description:'Gestão para professores particulares, tutores e pequenas escolas: alunos, aulas, reposições e mensalidades.',modules:[...CORE_MODULES,'education-pack'],
+    terminology:{contact:'Responsável / aluno',deal:'Matrícula / proposta',appointment:'Aula',receivable:'Mensalidade'},
+    recommendedIntegrations:['mindsteps','nextgen','smartbots','docwallet','staff','taxagent'],
+    domainOwner:'mindsteps',excludedObjects:['desempenho pedagógico detalhado de menores','dados escolares sensíveis'],privacy:{sensitiveDomainData:true,minorsAdministrativeOnly:true},plannedCapabilities:['lesson-attendance','parent-report','recurring-pix','contact-360']
+  },
+  compliance:{
+    id:'compliance',label:'NexOffice Compliance',description:'Operação para consultorias de SST, RH e NR-1: empresas atendidas, projetos, plano de ação, evidências e cobrança.',modules:[...CORE_MODULES,'compliance-pack'],
+    terminology:{contact:'Empresa cliente',deal:'Projeto / proposta',appointment:'Visita / entrevista',receivable:'Parcela do projeto'},
+    recommendedIntegrations:['nr1check','docwallet','nextgen','smartbots','staff','taxagent'],
+    domainOwner:'nr1check',excludedObjects:['respostas individuais de colaboradores','dados de saúde de colaboradores'],privacy:{sensitiveDomainData:true,aggregateOnlyFromBridge:true},plannedCapabilities:['nr1check-project-link','action-plan-evidence','renewal-alerts','contact-360']
+  },
+  advisory:{
+    id:'advisory',label:'NexOffice Assessoria',description:'Rotina de relacionamento para assessores e escritórios de investimento conectados ao F-Insight: clientes, revisões, perfil e documentos.',modules:[...CORE_MODULES,'advisory-pack'],
+    terminology:{contact:'Cliente',deal:'Captação / proposta',appointment:'Reunião de revisão',receivable:'Fee / honorário'},
+    recommendedIntegrations:['f-insight','docwallet','smartbots','staff','nextgen'],
+    domainOwner:'f-insight',excludedObjects:['posição detalhada de carteira','recomendação de investimento'],privacy:{sensitiveDomainData:true},plannedCapabilities:['review-cadence','suitability-expiry','f-insight-portfolio-link','contact-360']
   }
 };
 

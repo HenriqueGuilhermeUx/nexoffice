@@ -13,7 +13,7 @@ type BankTransaction={id:string;account_id:string;account_name:string;provider:s
 type FinanceAccount={id:string;name:string;kind:string};
 type TaxAgentMapping={provider?:string;status:string;companyId?:string|null;external_account_ref?:string|null;environment?:'test'|'production';config?:{environment?:'test'|'production'};secret_ref?:string|null;secretConfigured?:boolean};
 type FiscalStatus={integration:any|null;recentActions:Array<{id:string;title:string;summary:string;status:string;autonomy:string;approval_id?:string|null;created_at:string}>};
-type VerticalPack={id:'general'|'legal'|'health'|'condo'|'commerce';label:string;description:string;modules:string[];terminology:Record<string,string>;recommendedIntegrations:string[];domainOwner?:string|null;excludedObjects?:string[];privacy?:Record<string,unknown>;plannedCapabilities?:string[]};
+type VerticalPack={id:'general'|'legal'|'health'|'condo'|'commerce'|'creator'|'agency'|'education'|'compliance'|'advisory';label:string;description:string;modules:string[];terminology:Record<string,string>;recommendedIntegrations:string[];domainOwner?:string|null;excludedObjects?:string[];privacy?:Record<string,unknown>;plannedCapabilities?:string[]};
 type VerticalState={pack:VerticalPack;workspace:{vertical:string;modules:string[];settings:any}};
 
 const money=(minor:any=0)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number(minor||0)/100);

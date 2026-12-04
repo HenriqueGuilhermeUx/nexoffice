@@ -3,10 +3,12 @@ import {randomBytes,timingSafeEqual} from 'node:crypto';
 import {z} from 'zod';
 import {ApiError,hashOpaqueToken,issueSession,newInviteToken,slugify} from './auth.js';
 import {query,transaction} from './db.js';
+import {ALL_PACK_IDS,defaultVerticalForSource} from './niche-kits.js';
+import {applyVerticalPack} from './niche-onboarding.js';
 import {verticalPack} from './vertical-packs.js';
 
-const Source=z.enum(['nexjud','sindcopilot','mydatamed','health-wallet','smartbots','modo','docwallet','nextgen','taxagent','connexio','mindcompliance','mindsteps','f-insight','ecotracker','nexa','staff']);
-const Vertical=z.enum(['general','legal','health','condo','commerce']);
+const Source=z.enum(['nexjud','sindcopilot','mydatamed','health-wallet','smartbots','modo','docwallet','nextgen','taxagent','connexio','mindcompliance','mindsteps','f-insight','ecotracker','nexa','staff','nr1check']);
+const Vertical=z.enum(ALL_PACK_IDS as [string,...string[]]);
 const MemberRole=z.enum(['owner','admin','member','viewer']);
 const AccessInput=z.object({sourceProduct:Source,externalWorkspaceRef:z.string().trim().min(1).max(220),externalUserSubject:z.string().trim().min(1).max(220),email:z.string().email()});
 type AccessInputType=z.infer<typeof AccessInput>;
@@ -32,23 +34,26 @@ async function resolvePlatformAccess(input:AccessInputType){
 }
 
 export async function registerPlatformRoutes(app:FastifyInstance){
-  app.get('/v1/platform/health',async req=>{authorize(req);return {status:'ok',service:'nexoffice-platform',capabilities:['provision','session-exchange','federated-user','browser-handoff','federated-rbac'],externalEffects:false}});
+  app.get('/v1/platform/health',async req=>{authorize(req);return {status:'ok',service:'nexoffice-platform',capabilities:['provision','session-exchange','federated-user','browser-handoff','federated-rbac','niche-onboarding'],externalEffects:false}});
 
   app.post('/v1/platform/provision',async req=>{
     authorize(req);
-    const input=z.object({sourceProduct:Source,externalWorkspaceRef:z.string().trim().min(1).max(220),businessName:z.string().trim().min(2).max(180),vertical:Vertical.default('general'),ownerEmail:z.string().email(),ownerName:z.string().trim().min(2).max(160).optional(),memberRole:MemberRole.default('owner'),externalUserSubject:z.string().trim().min(1).max(220).optional(),entitlements:z.array(z.string().trim().min(1).max(120)).max(50).default([])}).parse(req.body);
-    const email=input.ownerEmail.trim().toLowerCase(),pack=verticalPack(input.vertical),permissions=input.memberRole==='owner'||input.memberRole==='admin'?['*']:[];let created=false,inviteToken:string|null=null,federatedUserCreated=false;
+    const input=z.object({sourceProduct:Source,externalWorkspaceRef:z.string().trim().min(1).max(220),businessName:z.string().trim().min(2).max(180),vertical:Vertical.optional(),ownerEmail:z.string().email(),ownerName:z.string().trim().min(2).max(160).optional(),memberRole:MemberRole.default('owner'),externalUserSubject:z.string().trim().min(1).max(220).optional(),entitlements:z.array(z.string().trim().min(1).max(120)).max(50).default([])}).parse(req.body);
+    const vertical=input.vertical||defaultVerticalForSource(input.sourceProduct);let starter={applied:false,tasksCreated:0,modulesActivated:0};
+    const email=input.ownerEmail.trim().toLowerCase(),pack=verticalPack(vertical),permissions=input.memberRole==='owner'||input.memberRole==='admin'?['*']:[];let created=false,inviteToken:string|null=null,federatedUserCreated=false;
     const result=await transaction(async client=>{
       let origin=(await client.query(`select o.*,w.name,w.slug,w.vertical,w.status,w.modules from workspace_origins o join workspaces w on w.id=o.workspace_id where o.source_product=$1 and o.external_workspace_ref=$2 limit 1`,[input.sourceProduct,input.externalWorkspaceRef])).rows[0];
       let workspaceId:string;
       if(origin){workspaceId=origin.workspace_id}else{
         let slug=slugify(input.businessName);if((await client.query(`select 1 from workspaces where slug=$1`,[slug])).rows.length)slug=`${slug}-${Math.random().toString(36).slice(2,7)}`;
-        const workspace=(await client.query(`insert into workspaces(name,slug,vertical,status,modules,settings) values($1,$2,$3,'active',$4,$5) returning *`,[input.businessName,slug,input.vertical,pack.modules,JSON.stringify({provisionedBy:input.sourceProduct})])).rows[0];workspaceId=workspace.id;created=true;
+        const workspace=(await client.query(`insert into workspaces(name,slug,vertical,status,modules,settings) values($1,$2,$3,'active',$4,$5) returning *`,[input.businessName,slug,pack.id,pack.modules,JSON.stringify({provisionedBy:input.sourceProduct})])).rows[0];workspaceId=workspace.id;created=true;
         origin=(await client.query(`insert into workspace_origins(workspace_id,source_product,external_workspace_ref,mode,metadata) values($1,$2,$3,'addon',$4) returning *`,[workspaceId,input.sourceProduct,input.externalWorkspaceRef,JSON.stringify({provisionedAt:new Date().toISOString()})])).rows[0];
         await client.query(`insert into finance_accounts(workspace_id,name,kind) values($1,'Conta principal','bank') on conflict do nothing`,[workspaceId]);
+        // Day-one niche experience: terminology, modules, starter tasks and first win for the product's niche.
+        starter=(await applyVerticalPack(client,workspaceId,pack.id,{seedStarter:true,source:input.sourceProduct})).starter;
       }
 
-      for(const capability of ['core.crm','core.agenda','core.erp','core.command-center',`pack.${input.vertical}`,...input.entitlements])await client.query(`insert into entitlements(workspace_id,capability,status,source,metadata) values($1,$2,'active',$3,$4) on conflict(workspace_id,capability,source) do update set status='active',metadata=excluded.metadata,updated_at=now()`,[workspaceId,capability,input.sourceProduct,JSON.stringify({externalWorkspaceRef:input.externalWorkspaceRef})]);
+      for(const capability of ['core.crm','core.agenda','core.erp','core.command-center',`pack.${pack.id}`,...input.entitlements])await client.query(`insert into entitlements(workspace_id,capability,status,source,metadata) values($1,$2,'active',$3,$4) on conflict(workspace_id,capability,source) do update set status='active',metadata=excluded.metadata,updated_at=now()`,[workspaceId,capability,input.sourceProduct,JSON.stringify({externalWorkspaceRef:input.externalWorkspaceRef})]);
 
       let user=(await client.query(`select id,name,email,auth_mode from users where lower(email)=lower($1) limit 1`,[email])).rows[0];
       const userExisted=Boolean(user);
@@ -70,9 +75,9 @@ export async function registerPlatformRoutes(app:FastifyInstance){
       if(input.externalUserSubject){
         await client.query(`insert into external_identities(workspace_id,user_id,provider,external_subject,external_tenant_ref,metadata) values($1,$2,$3,$4,$5,$6) on conflict(provider,external_subject,workspace_id) do update set user_id=coalesce(excluded.user_id,external_identities.user_id),external_tenant_ref=excluded.external_tenant_ref,metadata=external_identities.metadata||excluded.metadata,updated_at=now()`,[workspaceId,user?.id||null,input.sourceProduct,input.externalUserSubject,input.externalWorkspaceRef,JSON.stringify({email,memberRole:input.memberRole})]);
       }
-      await client.query(`insert into audit_log(workspace_id,actor_type,actor_ref,action,subject_type,subject_id,after_state,metadata) values($1::uuid,'service',$2,'platform.workspace.provisioned','workspace',$1::uuid::text,$3,$4)`,[workspaceId,input.sourceProduct,JSON.stringify({created,sourceProduct:input.sourceProduct,externalWorkspaceRef:input.externalWorkspaceRef}),JSON.stringify({userEmail:email,vertical:input.vertical,memberRole:input.memberRole,federatedUserCreated})]);
+      await client.query(`insert into audit_log(workspace_id,actor_type,actor_ref,action,subject_type,subject_id,after_state,metadata) values($1::uuid,'service',$2,'platform.workspace.provisioned','workspace',$1::uuid::text,$3,$4)`,[workspaceId,input.sourceProduct,JSON.stringify({created,sourceProduct:input.sourceProduct,externalWorkspaceRef:input.externalWorkspaceRef}),JSON.stringify({userEmail:email,vertical:pack.id,memberRole:input.memberRole,federatedUserCreated,starter})]);
       const workspace=(await client.query(`select id,name,slug,vertical,status,modules,settings from workspaces where id=$1`,[workspaceId])).rows[0];
-      return {workspace,origin,userExists:userExisted||federatedUserCreated,userExisted,federatedUserCreated,memberRole:input.memberRole};
+      return {workspace,origin,userExists:userExisted||federatedUserCreated,userExisted,federatedUserCreated,memberRole:input.memberRole,nicheOnboarding:{packId:pack.id,starterApplied:starter.applied,tasksCreated:starter.tasksCreated,modulesActivated:starter.modulesActivated}};
     });
     const web=String(process.env.WEB_APP_URL||'').replace(/\/$/,'');
     return {...result,created,inviteToken,inviteUrl:inviteToken&&web?`${web}/?invite=${encodeURIComponent(inviteToken)}`:null};
