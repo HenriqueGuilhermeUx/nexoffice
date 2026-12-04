@@ -10,6 +10,10 @@ async function call(path,{method='GET',body,auth=true}={}){
   return payload;
 }
 const assert=(value,message)=>{if(!value)throw new Error('ASSERT: '+message)};
+// Dates relative to "now" so the smoke does not rot as the calendar moves (fixed dates broke it in Dec/2026).
+const DAY=86_400_000;
+const brDate=offsetDays=>{const d=new Date(Date.now()+offsetDays*DAY);return `${String(d.getUTCDate()).padStart(2,'0')}/${String(d.getUTCMonth()+1).padStart(2,'0')}/${d.getUTCFullYear()}`};
+const mailDate=offsetDays=>new Date(Date.now()+offsetDays*DAY).toUTCString().replace('GMT','+0000');
 
 const reg=await call('/v1/auth/register',{method:'POST',auth:false,body:{
   name:'Cross System Smoke',
@@ -27,18 +31,18 @@ const contact=await call('/v1/crm/contacts',{method:'POST',body:{
   source:'smoke'
 }});
 
-const deals=['Deal_ID;Deal_Name;Email;Stage;Amount;Expected_Close_At','D1;Expansao Cross;cliente.cross@nexoffice.test;Proposal;20.000,00;01/10/2026'].join('\n');
+const deals=['Deal_ID;Deal_Name;Email;Stage;Amount;Expected_Close_At','D1;Expansao Cross;cliente.cross@nexoffice.test;Proposal;20.000,00;'+brDate(-35)].join('\n');
 await call('/v1/connect/crm/import',{method:'POST',body:{
   filename:'deals.csv',content:deals,resourceKind:'deal',sourceSystem:'CRM Smoke',datasetName:'Deals Cross',humanConfirmed:true
 }});
 
-const receivables=['Numero;Cliente;Email;Valor;Vencimento;Status','R1;Cliente Cross;cliente.cross@nexoffice.test;5.000,00;01/10/2026;Aberto'].join('\n');
+const receivables=['Numero;Cliente;Email;Valor;Vencimento;Status','R1;Cliente Cross;cliente.cross@nexoffice.test;5.000,00;'+brDate(-35)+';Aberto'].join('\n');
 await call('/v1/connect/erp/import',{method:'POST',body:{
   filename:'receber.csv',content:receivables,resourceKind:'receivable',sourceSystem:'ERP Smoke',datasetName:'Recebiveis Cross',humanConfirmed:true
 }});
 
-const eml1=['From: cliente.cross@nexoffice.test','To: comercial@nexoffice.test','Date: Sun, 25 Oct 2026 14:00:00 -0300','Message-ID: <cross-1@nexoffice.test>','Subject: Retorno proposta','','Podemos revisar a proposta?'].join('\n');
-const eml2=['From: comercial@nexoffice.test','To: cliente.cross@nexoffice.test','Date: Mon, 26 Oct 2026 15:00:00 -0300','Message-ID: <cross-2@nexoffice.test>','Subject: Proximos passos','','Envio dos proximos passos.'].join('\n');
+const eml1=['From: cliente.cross@nexoffice.test','To: comercial@nexoffice.test','Date: '+mailDate(-5),'Message-ID: <cross-1@nexoffice.test>','Subject: Retorno proposta','','Podemos revisar a proposta?'].join('\n');
+const eml2=['From: comercial@nexoffice.test','To: cliente.cross@nexoffice.test','Date: '+mailDate(-4),'Message-ID: <cross-2@nexoffice.test>','Subject: Proximos passos','','Envio dos proximos passos.'].join('\n');
 await call('/v1/connect/email/import',{method:'POST',body:{filename:'cross1.eml',content:eml1,datasetName:'Comercial Cross',humanConfirmed:true}});
 await call('/v1/connect/email/import',{method:'POST',body:{filename:'cross2.eml',content:eml2,datasetName:'Comercial Cross',humanConfirmed:true}});
 
