@@ -1,0 +1,25 @@
+.nicheDock{position:fixed;left:24px;bottom:24px;z-index:60;width:min(380px,calc(100vw - 32px));max-height:min(78vh,680px);overflow:auto;background:#fff;color:#14213d;border:1px solid #e3e8f2;border-radius:18px;box-shadow:0 24px 60px rgba(15,23,42,.18);padding:18px 18px 16px;font-size:14px}
+.nicheDock header{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.nicheDock header small{display:block;color:#6b7a99;font-size:11px;letter-spacing:.04em;text-transform:uppercase;margin-bottom:4px}
+.nicheDock h3{margin:0;font-size:17px;line-height:1.25}
+.nicheDockHeadActions{display:flex;gap:4px}
+.nicheDockHeadActions button{border:0;background:#f2f5fa;color:#40506e;width:28px;height:28px;border-radius:8px;cursor:pointer;font-size:16px;line-height:1}
+.nicheDockPromise{margin:10px 0 12px;color:#44526e;line-height:1.45}
+.nicheDockProgress{height:8px;border-radius:99px;background:#edf1f7;overflow:hidden}
+.nicheDockProgress div{height:100%;background:linear-gradient(90deg,#3d6bff,#22b07d);transition:width .3s}
+.nicheDockCount{display:block;margin:6px 0 8px;color:#6b7a99}
+.nicheDockTasks{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.nicheDockTasks label{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-radius:10px;background:#f7f9fc;cursor:pointer;line-height:1.35}
+.nicheDockTasks input{margin-top:2px}
+.nicheDockTasks li.done span{text-decoration:line-through;color:#8a97b1}
+.nicheDockActivate p{margin:0 0 10px;color:#44526e}
+.nicheDockActivate .primary{width:100%}
+.nicheDockWin{margin-top:12px;padding:10px 12px;border-radius:12px;background:#f1f6ff;border:1px solid #dbe6ff}
+.nicheDockWin ol{margin:6px 0 0;padding-left:18px;color:#44526e;line-height:1.5}
+.nicheDockModules{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.nicheDockModules span{font-size:12px;padding:3px 8px;border-radius:99px;background:#eef8f3;color:#1b7a52}
+.nicheDockSoon{display:block;margin-top:10px;color:#6b7a99}
+.nicheDockError{display:block;margin-top:8px;color:#c62828}
+.nicheDockPill{position:fixed;left:24px;bottom:24px;z-index:60;display:flex;gap:10px;align-items:center;border:1px solid #e3e8f2;background:#fff;color:#14213d;border-radius:99px;padding:10px 16px;box-shadow:0 12px 30px rgba(15,23,42,.14);cursor:pointer}
+.nicheDockPill span{color:#3d6bff;font-weight:600}
+@media (max-width:640px){.nicheDock{left:16px;right:16px;bottom:16px;width:auto}.nicheDockPill{left:16px;bottom:16px}}

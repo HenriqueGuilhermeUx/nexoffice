@@ -22,6 +22,7 @@ import LaunchReadinessCenter from './LaunchReadinessCenter';
 import MarketingLanding from './MarketingLanding';
 import MarketingDiscoveryBridge from './MarketingDiscoveryBridge';
 import PlatformHandoffBootstrap from './PlatformHandoffBootstrap';
+import NicheOnboardingDock from './NicheOnboardingDock';
 import {PublicLegalFooter,PublicLegalPage} from './PublicLegal';
 import PublicMaterialView from './PublicMaterialView';
 import './styles.css';
@@ -59,6 +60,7 @@ const appSurface=<>
   <ReceivingAccountOnboardingBridge/>
   <FiscalWorkspaceBridge/>
   <LaunchReadinessCenter/>
+  <NicheOnboardingDock/>
 </>;
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
