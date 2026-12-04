@@ -10,6 +10,12 @@ async function call(path,{method='GET',body,auth=true}={}){
   return payload;
 }
 const assert=(value,message)=>{if(!value)throw new Error('ASSERT: '+message)};
+// Dates relative to "now" (anchor = original 29/10/2026) so recency rules keep matching as time passes.
+const DAY=86_400_000;
+const at=offsetDays=>new Date(Date.now()+offsetDays*DAY);
+const isoAt=(offsetDays,hh,mm)=>{const d=at(offsetDays);d.setUTCHours(hh,mm,0,0);return d.toISOString()};
+const brDate=offsetDays=>{const d=at(offsetDays);return `${String(d.getUTCDate()).padStart(2,'0')}/${String(d.getUTCMonth()+1).padStart(2,'0')}/${d.getUTCFullYear()}`};
+const mailDate=offsetDays=>at(offsetDays).toUTCString().replace('GMT','+0000');
 
 const reg=await call('/v1/auth/register',{method:'POST',auth:false,body:{
   name:'Customer 360 Smoke',
@@ -27,25 +33,25 @@ await call('/v1/crm/deals',{method:'POST',body:{
   contactId:contact.id,title:'Venda anterior',stage:'won',valueMinor:100000,currency:'BRL',source:'smoke'
 }});
 await call('/v1/appointments',{method:'POST',body:{
-  contactId:contact.id,title:'Reunião nativa',startsAt:'2026-10-28T15:00:00.000Z',endsAt:'2026-10-28T15:30:00.000Z',status:'completed'
+  contactId:contact.id,title:'Reunião nativa',startsAt:isoAt(-1,15,0),endsAt:isoAt(-1,15,30),status:'completed'
 }});
 
-const deals=['Deal_ID;Deal_Name;Email;Stage;Amount;Expected_Close_At','D1;Expansao 360;cliente.360@nexoffice.test;Proposal;20.000,00;01/10/2026'].join('\n');
+const deals=['Deal_ID;Deal_Name;Email;Stage;Amount;Expected_Close_At','D1;Expansao 360;cliente.360@nexoffice.test;Proposal;20.000,00;'+brDate(-28)].join('\n');
 await call('/v1/connect/crm/import',{method:'POST',body:{
   filename:'deals.csv',content:deals,resourceKind:'deal',sourceSystem:'CRM 360',datasetName:'Deals 360',humanConfirmed:true
 }});
-const acts=['Activity_ID;Subject;Email;Type;Date','A1;Call externo;cliente.360@nexoffice.test;Call;27/10/2026'].join('\n');
+const acts=['Activity_ID;Subject;Email;Type;Date','A1;Call externo;cliente.360@nexoffice.test;Call;'+brDate(-2)].join('\n');
 await call('/v1/connect/crm/import',{method:'POST',body:{
   filename:'activities.csv',content:acts,resourceKind:'activity',sourceSystem:'CRM 360',datasetName:'Activities 360',humanConfirmed:true
 }});
 
-const receivables=['Numero;Cliente;Email;Valor;Vencimento;Status','R1;Cliente 360;cliente.360@nexoffice.test;5.000,00;01/10/2026;Aberto'].join('\n');
+const receivables=['Numero;Cliente;Email;Valor;Vencimento;Status','R1;Cliente 360;cliente.360@nexoffice.test;5.000,00;'+brDate(-28)+';Aberto'].join('\n');
 await call('/v1/connect/erp/import',{method:'POST',body:{
   filename:'receber.csv',content:receivables,resourceKind:'receivable',sourceSystem:'ERP 360',datasetName:'Recebiveis 360',humanConfirmed:true
 }});
 
-const eml1=['From: cliente.360@nexoffice.test','To: comercial@nexoffice.test','Date: Sun, 25 Oct 2026 14:00:00 -0300','Message-ID: <360-1@nexoffice.test>','Subject: Retorno proposta 360','','Podemos revisar a proposta?'].join('\n');
-const eml2=['From: comercial@nexoffice.test','To: cliente.360@nexoffice.test','Date: Mon, 26 Oct 2026 15:00:00 -0300','Message-ID: <360-2@nexoffice.test>','Subject: Proximos passos 360','','Envio dos proximos passos.'].join('\n');
+const eml1=['From: cliente.360@nexoffice.test','To: comercial@nexoffice.test','Date: '+mailDate(-4),'Message-ID: <360-1@nexoffice.test>','Subject: Retorno proposta 360','','Podemos revisar a proposta?'].join('\n');
+const eml2=['From: comercial@nexoffice.test','To: cliente.360@nexoffice.test','Date: '+mailDate(-3),'Message-ID: <360-2@nexoffice.test>','Subject: Proximos passos 360','','Envio dos proximos passos.'].join('\n');
 await call('/v1/connect/email/import',{method:'POST',body:{filename:'360-1.eml',content:eml1,datasetName:'Emails 360',humanConfirmed:true}});
 await call('/v1/connect/email/import',{method:'POST',body:{filename:'360-2.eml',content:eml2,datasetName:'Emails 360',humanConfirmed:true}});
 
