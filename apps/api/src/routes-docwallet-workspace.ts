@@ -8,7 +8,7 @@ import {auditLog} from './events.js';
 const uuid=z.string().uuid();
 const signatureMode=z.enum(['electronic','icp_brasil']);
 const partyInput=z.object({name:z.string().trim().min(2).max(180),email:z.string().trim().email().max(180).optional().nullable()});
-const signatureInput=z.object({parties:z.array(partyInput).min(1).max(12),mode:signatureMode.default('electronic'),humanConfirmed:z.boolean().default(false)}).strict();
+export const signatureInput=z.object({parties:z.array(partyInput).min(1).max(12),mode:signatureMode.default('electronic'),humanConfirmed:z.boolean().default(false)}).strict();
 
 function safeBase(value:string){
   const raw=String(value||'').trim();
@@ -74,7 +74,7 @@ function fallbackModes(){
     {id:'icp_brasil',label:'Assinatura digital ICP-Brasil',available:false,signatureStandard:'PAdES',description:'Assinatura com certificado digital ICP-Brasil.'}
   ],providerContractReady:false,externalActionsEnabled:icpExternalActionsEnabled(),privacy:{providerRedirectReturned:false,certificateIdentityReturned:false,privateKeyHandled:false,certificatePasswordHandled:false}};
 }
-async function getSignatureModes(workspaceId:string){
+export async function getSignatureModes(workspaceId:string){
   try{
     const payload=await docwallet(workspaceId,'/api/internal/nexoffice/signature-modes');
     const modes=(Array.isArray(payload?.modes)?payload.modes:[]).map((item:any)=>({id:String(item?.id||''),label:String(item?.label||''),available:Boolean(item?.available),signatureStandard:String(item?.signatureStandard||''),description:String(item?.description||'')}));
@@ -97,32 +97,8 @@ async function prepareIcp(workspaceId:string,signatureId:string){
   return{sessions:safeIcpSessions(payload),status:safeIcpSessions(payload).length?'prepared':'awaiting_provider',externalEffect:true};
 }
 
-export async function registerDocWalletWorkspaceRoutes(app:FastifyInstance){
-  app.get('/v1/documents/signature-allowance',async req=>{
-    const ctx=await workspaceContext(req,'documents.read');
-    return{...(await allowance(ctx.workspaceId)),provider:'docwallet',externalEffect:false};
-  });
-
-  app.get('/v1/documents/signature-modes',async req=>{
-    const ctx=await workspaceContext(req,'documents.read');
-    return{...(await getSignatureModes(ctx.workspaceId)),externalEffect:false};
-  });
-
-  app.get('/v1/documents/docwallet-center',async req=>{
-    const ctx=await workspaceContext(req,'documents.read');
-    const [documents,usage,quota,modes]=await Promise.all([
-      query<any>(`select d.id,d.contact_id,d.external_ref,d.title,d.status,d.document_type,d.signature_status,d.metadata,d.created_at,d.updated_at,c.name contact_name from document_refs d left join crm_contacts c on c.id=d.contact_id where d.workspace_id=$1 and d.provider='docwallet' order by d.updated_at desc limit 200`,[ctx.workspaceId]),
-      query<any>(`select u.id,u.document_ref_id,u.business_operation_id,u.external_signature_request_id,u.status,u.signature_mode,u.icp_status,u.period_start,u.created_at,d.title from docwallet_signature_usage u join document_refs d on d.id=u.document_ref_id where u.workspace_id=$1 order by u.created_at desc limit 100`,[ctx.workspaceId]),
-      allowance(ctx.workspaceId),
-      getSignatureModes(ctx.workspaceId)
-    ]);
-    return{documents,signatureUsage:usage,allowance:quota,signatureModes:modes,capabilities:{contracts:true,templates:true,signatures:true,icpBrasil:modes.modes.some((item:any)=>item.id==='icp_brasil'),intelligence:true,docflow:true,validation:true,certificates:true},privacy:{rawDocumentsStoredInNexOffice:false,rawContractContentStoredInNexOffice:false,sensitiveSignatureEvidenceStoredInNexOffice:false,providerRedirectStoredInNexOffice:false,certificateIdentityStoredInNexOffice:false},externalEffect:false};
-  });
-
-  app.post('/v1/documents/:id/signatures',async req=>{
-    const ctx=await workspaceContext(req,'documents.write');
-    const documentId=uuid.parse((req.params as any).id);
-    const input=signatureInput.parse(req.body||{});
+export type SignatureActor={workspaceId:string;user:{id:string}};
+export async function createDocWalletSignature(ctx:SignatureActor,documentId:string,input:z.infer<typeof signatureInput>){
     if(input.mode==='icp_brasil')await ensureIcpAllowed(ctx.workspaceId,input.humanConfirmed);
 
     const reservation=await transaction(async client=>{
@@ -184,11 +160,9 @@ export async function registerDocWalletWorkspaceRoutes(app:FastifyInstance){
     const result={signature,mode:input.mode,icp,usage:finalized.usage,allowance:finalized.quota,privacy:{rawContentReturned:false,sensitiveEvidenceReturned:false,providerRedirectReturned:false,certificateIdentityReturned:false},recoveredReservation:!reservation.reservedNew,externalEffect:true};
     await auditLog(ctx,'document.signature.requested','document_ref',documentId,null,{provider:'docwallet',signatureMode:input.mode,signatureRequestId:result.signature.id,partyCount:result.signature.totalParties,monthlyUsage:result.allowance.used,monthlyLimit:result.allowance.included,recoveredReservation:result.recoveredReservation,icpStatus:icp?.status||null,rawContentExposed:false});
     return result;
-  });
+}
 
-  app.get('/v1/documents/signatures/:signatureId',async req=>{
-    const ctx=await workspaceContext(req,'documents.read');
-    const signatureId=String((req.params as any).signatureId||'').trim();
+export async function getDocWalletSignature(ctx:SignatureActor,signatureId:string){
     const usage=(await query<any>(`select * from docwallet_signature_usage where workspace_id=$1 and external_signature_request_id=$2`,[ctx.workspaceId,signatureId]))[0];
     if(!usage)throw new ApiError(404,'signature_not_found','Assinatura não encontrada neste workspace.');
     const payload=await docwallet(ctx.workspaceId,`/api/internal/nexoffice/signatures/${encodeURIComponent(signatureId)}`);
@@ -208,6 +182,49 @@ export async function registerDocWalletWorkspaceRoutes(app:FastifyInstance){
     await query(`update docwallet_signature_usage set status=$3,updated_at=now() where workspace_id=$1 and external_signature_request_id=$2`,[ctx.workspaceId,signatureId,nextStatus]);
     await query(`update document_refs set signature_status=$3,metadata=metadata||$4::jsonb,updated_at=now() where id=$1 and workspace_id=$2`,[usage.document_ref_id,ctx.workspaceId,signature.status,JSON.stringify({signatureFinalHash:signature.finalHash||null,signatureCompletedAt:signature.completedAt||null,signatureMode:usage.signature_mode||'electronic',icpStatus:icp?.status||null})]);
     return{signature,mode:String(usage.signature_mode||'electronic'),icp,externalEffect:false,privacy:{rawContentReturned:false,sensitiveEvidenceReturned:false,providerRedirectReturned:false,certificateIdentityReturned:false}};
+}
+
+export async function cancelDocWalletSignature(ctx:SignatureActor,signatureId:string){
+    const usage=(await query<any>(`select id,document_ref_id from docwallet_signature_usage where workspace_id=$1 and external_signature_request_id=$2`,[ctx.workspaceId,signatureId]))[0];
+    if(!usage)throw new ApiError(404,'signature_not_found','Assinatura não encontrada neste workspace.');
+    const payload=await docwallet(ctx.workspaceId,`/api/internal/nexoffice/signatures/${encodeURIComponent(signatureId)}/cancel`,{method:'POST',body:'{}'});
+    await query(`update docwallet_signature_usage set status='cancelled',updated_at=now() where id=$1`,[usage.id]);
+    await query(`update document_refs set signature_status='cancelled',updated_at=now() where id=$1 and workspace_id=$2`,[usage.document_ref_id,ctx.workspaceId]);
+    await auditLog(ctx,'document.signature.cancelled','document_ref',usage.document_ref_id,null,{provider:'docwallet',signatureRequestId:signatureId,allowanceRestored:false,externalEffect:true});
+    return{signature:safeSignature(payload?.request),allowanceRestored:false,externalEffect:true};
+}
+
+export async function registerDocWalletWorkspaceRoutes(app:FastifyInstance){
+  app.get('/v1/documents/signature-allowance',async req=>{
+    const ctx=await workspaceContext(req,'documents.read');
+    return{...(await allowance(ctx.workspaceId)),provider:'docwallet',externalEffect:false};
+  });
+
+  app.get('/v1/documents/signature-modes',async req=>{
+    const ctx=await workspaceContext(req,'documents.read');
+    return{...(await getSignatureModes(ctx.workspaceId)),externalEffect:false};
+  });
+
+  app.get('/v1/documents/docwallet-center',async req=>{
+    const ctx=await workspaceContext(req,'documents.read');
+    const [documents,usage,quota,modes]=await Promise.all([
+      query<any>(`select d.id,d.contact_id,d.external_ref,d.title,d.status,d.document_type,d.signature_status,d.metadata,d.created_at,d.updated_at,c.name contact_name from document_refs d left join crm_contacts c on c.id=d.contact_id where d.workspace_id=$1 and d.provider='docwallet' order by d.updated_at desc limit 200`,[ctx.workspaceId]),
+      query<any>(`select u.id,u.document_ref_id,u.business_operation_id,u.external_signature_request_id,u.status,u.signature_mode,u.icp_status,u.period_start,u.created_at,d.title from docwallet_signature_usage u join document_refs d on d.id=u.document_ref_id where u.workspace_id=$1 order by u.created_at desc limit 100`,[ctx.workspaceId]),
+      allowance(ctx.workspaceId),
+      getSignatureModes(ctx.workspaceId)
+    ]);
+    return{documents,signatureUsage:usage,allowance:quota,signatureModes:modes,capabilities:{contracts:true,templates:true,signatures:true,icpBrasil:modes.modes.some((item:any)=>item.id==='icp_brasil'),intelligence:true,docflow:true,validation:true,certificates:true},privacy:{rawDocumentsStoredInNexOffice:false,rawContractContentStoredInNexOffice:false,sensitiveSignatureEvidenceStoredInNexOffice:false,providerRedirectStoredInNexOffice:false,certificateIdentityStoredInNexOffice:false},externalEffect:false};
+  });
+
+  app.post('/v1/documents/:id/signatures',async req=>{
+    const ctx=await workspaceContext(req,'documents.write');
+    const documentId=uuid.parse((req.params as any).id);
+    return createDocWalletSignature(ctx,documentId,signatureInput.parse(req.body||{}));
+  });
+
+  app.get('/v1/documents/signatures/:signatureId',async req=>{
+    const ctx=await workspaceContext(req,'documents.read');
+    return getDocWalletSignature(ctx,String((req.params as any).signatureId||'').trim());
   });
 
   app.post('/v1/documents/signatures/:signatureId/icp/prepare',async req=>{
@@ -237,13 +254,6 @@ export async function registerDocWalletWorkspaceRoutes(app:FastifyInstance){
 
   app.post('/v1/documents/signatures/:signatureId/cancel',async req=>{
     const ctx=await workspaceContext(req,'documents.write');
-    const signatureId=String((req.params as any).signatureId||'').trim();
-    const usage=(await query<any>(`select id,document_ref_id from docwallet_signature_usage where workspace_id=$1 and external_signature_request_id=$2`,[ctx.workspaceId,signatureId]))[0];
-    if(!usage)throw new ApiError(404,'signature_not_found','Assinatura não encontrada neste workspace.');
-    const payload=await docwallet(ctx.workspaceId,`/api/internal/nexoffice/signatures/${encodeURIComponent(signatureId)}/cancel`,{method:'POST',body:'{}'});
-    await query(`update docwallet_signature_usage set status='cancelled',updated_at=now() where id=$1`,[usage.id]);
-    await query(`update document_refs set signature_status='cancelled',updated_at=now() where id=$1 and workspace_id=$2`,[usage.document_ref_id,ctx.workspaceId]);
-    await auditLog(ctx,'document.signature.cancelled','document_ref',usage.document_ref_id,null,{provider:'docwallet',signatureRequestId:signatureId,allowanceRestored:false,externalEffect:true});
-    return{signature:safeSignature(payload?.request),allowanceRestored:false,externalEffect:true};
+    return cancelDocWalletSignature(ctx,String((req.params as any).signatureId||'').trim());
   });
 }
