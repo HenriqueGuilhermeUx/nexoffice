@@ -8,13 +8,14 @@ import {verticalPack} from './vertical-packs.js';
 const Source=z.enum(['nexjud','sindcopilot','mydatamed','health-wallet','smartbots','modo','docwallet','nextgen','taxagent','connexio','mindcompliance','mindsteps','f-insight','ecotracker','nexa','staff']);
 const Vertical=z.enum(['general','legal','health','condo','commerce']);
 const MemberRole=z.enum(['owner','admin','member','viewer']);
-const AccessInput=z.object({sourceProduct:Source,externalWorkspaceRef:z.string().trim().min(1).max(220),externalUserSubject:z.string().trim().min(1).max(220),email:z.string().email()});
+export const AccessInput=z.object({sourceProduct:Source,externalWorkspaceRef:z.string().trim().min(1).max(220),externalUserSubject:z.string().trim().min(1).max(220),email:z.string().email()});
 type AccessInputType=z.infer<typeof AccessInput>;
 
 function safeEqual(received:string,expected:string){if(!received||!expected)return false;const a=Buffer.from(received),b=Buffer.from(expected);return a.length===b.length&&timingSafeEqual(a,b)}
+export function authorizePlatform(req:FastifyRequest){authorize(req)}
 function authorize(req:FastifyRequest){const expected=String(process.env.NEXOFFICE_INTERNAL_KEY||'').trim();if(!expected)throw new ApiError(503,'platform_bridge_not_configured','NEXOFFICE_INTERNAL_KEY não configurada.');const received=String(req.headers['x-nexoffice-key']||'');if(!safeEqual(received,expected))throw new ApiError(401,'unauthorized','Credencial interna inválida.')}
 
-async function resolvePlatformAccess(input:AccessInputType){
+export async function resolvePlatformAccess(input:AccessInputType){
   const email=input.email.trim().toLowerCase();
   const origin=(await query<any>(`select o.workspace_id,w.name,w.slug,w.vertical,w.status from workspace_origins o join workspaces w on w.id=o.workspace_id where o.source_product=$1 and o.external_workspace_ref=$2 limit 1`,[input.sourceProduct,input.externalWorkspaceRef]))[0];
   if(!origin)throw new ApiError(404,'workspace_not_provisioned','Workspace NexOffice ainda não provisionado para esta origem.');
@@ -32,7 +33,7 @@ async function resolvePlatformAccess(input:AccessInputType){
 }
 
 export async function registerPlatformRoutes(app:FastifyInstance){
-  app.get('/v1/platform/health',async req=>{authorize(req);return {status:'ok',service:'nexoffice-platform',capabilities:['provision','session-exchange','federated-user','browser-handoff','federated-rbac'],externalEffects:false}});
+  app.get('/v1/platform/health',async req=>{authorize(req);return {status:'ok',service:'nexoffice-platform',capabilities:['provision','session-exchange','federated-user','browser-handoff','federated-rbac','documents-signatures'],externalEffects:false}});
 
   app.post('/v1/platform/provision',async req=>{
     authorize(req);

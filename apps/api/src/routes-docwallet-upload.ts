@@ -20,36 +20,24 @@ function fieldValue(field:any,fallback=''){
   return String(value??fallback).trim();
 }
 
-export async function registerDocWalletUploadRoutes(app:FastifyInstance){
-  app.post('/v1/documents/upload',async req=>{
-    const ctx=await workspaceContext(req,'documents.write');
+export type UploadInput={buffer:Buffer;filename:string;mimetype:string;title?:string|null;type?:string|null;category?:string|null;contactId?:string|null;source?:string};
+export async function uploadDocumentToDocWallet(ctx:{workspaceId:string;user:{id:string}},input:UploadInput){
     const cfg=bridgeConfig();
     if(!cfg.configured||!cfg.base)throw new ApiError(409,'docwallet_not_configured','Conecte/configure a DocWallet antes de enviar documentos.');
-
-    const part=await (req as any).file({
-      limits:{files:1,fileSize:25*1024*1024},
-    });
-    if(!part)throw new ApiError(400,'file_required','Escolha um arquivo para enviar.');
-
-    const filename=String(part.filename||'').trim();
-    const mimetype=String(part.mimetype||'application/octet-stream');
+    const filename=String(input.filename||'').trim();
+    const mimetype=String(input.mimetype||'application/octet-stream');
+    const buffer=input.buffer;
     if(!filename)throw new ApiError(400,'invalid_filename','O arquivo precisa ter um nome válido.');
-
+    if(buffer.length>25*1024*1024)throw new ApiError(413,'file_too_large','O arquivo ultrapassa o limite de 25 MB.');
     const lower=filename.toLowerCase();
     if(!['.pdf','.png','.jpg','.jpeg','.txt'].some(ext=>lower.endsWith(ext)))throw new ApiError(400,'unsupported_file_type','Formato não suportado. Use PDF, JPG, PNG ou TXT.');
 
-    let buffer:Buffer;
-    try{buffer=await part.toBuffer()}catch(error:any){
-      if(error?.code==='FST_REQ_FILE_TOO_LARGE')throw new ApiError(413,'file_too_large','O arquivo ultrapassa o limite de 25 MB.');
-      throw error;
-    }
     if(!buffer.length)throw new ApiError(400,'empty_file','O arquivo enviado está vazio.');
 
-    const fields=part.fields||{};
-    const title=fieldValue(fields.name,filename).slice(0,255)||filename;
-    const type=fieldValue(fields.type,'document').slice(0,80)||'document';
-    const category=fieldValue(fields.category,'signature').slice(0,80)||'signature';
-    const contactId=fieldValue(fields.contactId,'')||null;
+    const title=String(input.title||filename).trim().slice(0,255)||filename;
+    const type=String(input.type||'document').trim().slice(0,80)||'document';
+    const category=String(input.category||'signature').trim().slice(0,80)||'signature';
+    const contactId=input.contactId||null;
 
     if(contactId){
       const contact=(await query<any>(`select id from crm_contacts where id=$1 and workspace_id=$2`,[contactId,ctx.workspaceId]))[0];
@@ -88,7 +76,7 @@ export async function registerDocWalletUploadRoutes(app:FastifyInstance){
     const fileSize=Number(remote?.fileSize||buffer.length);
     const fileType=String(remote?.fileType||mimetype);
     const metadata={
-      source:'nexoffice_direct_upload',
+      source:input.source||'nexoffice_direct_upload',
       fileHash,
       fileSize,
       fileType,
@@ -103,5 +91,30 @@ export async function registerDocWalletUploadRoutes(app:FastifyInstance){
 
     await auditLog(ctx,'document.uploaded','document_ref',ref.id,null,{provider:'docwallet',externalRef,fileSize,fileType,rawFileStoredInDocWalletOnly:true,externalEffect:false});
     return{document:ref,privacy:{rawFileStoredInDocWalletOnly:true,rawFilePersistedInNexOffice:false,rawFileReturned:false},signatureRequested:false,externalEffects:false};
+}
+
+export async function registerDocWalletUploadRoutes(app:FastifyInstance){
+  app.post('/v1/documents/upload',async req=>{
+    const ctx=await workspaceContext(req,'documents.write');
+    const part=await (req as any).file({
+      limits:{files:1,fileSize:25*1024*1024},
+    });
+    if(!part)throw new ApiError(400,'file_required','Escolha um arquivo para enviar.');
+    let buffer:Buffer;
+    try{buffer=await part.toBuffer()}catch(error:any){
+      if(error?.code==='FST_REQ_FILE_TOO_LARGE')throw new ApiError(413,'file_too_large','O arquivo ultrapassa o limite de 25 MB.');
+      throw error;
+    }
+    const fields=part.fields||{};
+    const filename=String(part.filename||'').trim();
+    return uploadDocumentToDocWallet(ctx,{
+      buffer,
+      filename,
+      mimetype:String(part.mimetype||'application/octet-stream'),
+      title:fieldValue(fields.name,filename),
+      type:fieldValue(fields.type,'document'),
+      category:fieldValue(fields.category,'signature'),
+      contactId:fieldValue(fields.contactId,'')||null,
+    });
   });
 }
