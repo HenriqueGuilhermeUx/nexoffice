@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {query} from './db.js';
+import {normalizeWooviApiBase} from './woovi-base.js';
 
 type BillingRow={
   workspace_id:string;
@@ -23,7 +24,7 @@ const enabled=()=>String(process.env.NEXOFFICE_BILLING_ENABLED||'false').toLower
 function config(){
   return {
     appId:String(process.env.WOOVI_APP_ID||'').trim(),
-    base:String(process.env.WOOVI_API_BASE||'https://api.woovi.com').replace(/\/$/,'')
+    base:normalizeWooviApiBase(process.env.WOOVI_API_BASE)
   };
 }
 

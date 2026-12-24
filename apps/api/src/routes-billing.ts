@@ -3,6 +3,7 @@ import type {FastifyInstance,FastifyRequest} from 'fastify';
 import {z} from 'zod';
 import {ApiError,authenticate} from './auth.js';
 import {query} from './db.js';
+import {normalizeWooviApiBase} from './woovi-base.js';
 
 const DAY=86_400_000;
 const PAST_DUE_GRACE_DAYS=7;
@@ -75,7 +76,7 @@ function wooviConfig(){
   const appId=String(process.env.WOOVI_APP_ID||'');
   const enabled=String(process.env.NEXOFFICE_BILLING_ENABLED||'false').toLowerCase()==='true';
   if(!enabled||!appId)throw new ApiError(503,'billing_not_configured','Cobrança ainda não foi habilitada neste ambiente.');
-  return {appId,base:String(process.env.WOOVI_API_BASE||'https://api.woovi.com').replace(/\/$/,'')};
+  return {appId,base:normalizeWooviApiBase(process.env.WOOVI_API_BASE)};
 }
 
 function webhookConfig(){
